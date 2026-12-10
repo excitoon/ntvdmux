@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <?if $(var.Arch) = arm ?>
+        <?define InstVer = "500" ?>
+        <?define ProgFilesDir = "ProgramFilesFolder" ?>
+        <?define IsWin64 = "no" ?>
+        <?define ExeGuid = "2E1EE0CF-0700-43AD-8237-0B15419B0B5E" ?>
+    <?elseif $(var.Arch) = arm64 ?>
+        <?define InstVer = "500" ?>
+        <?define ProgFilesDir = "ProgramFiles64Folder" ?>
+        <?define IsWin64 = "yes" ?>
+        <?define ExeGuid = "9964D520-2443-4177-996F-22052F81A170" ?>
+    <?else?>
+        <?define InstVer = "301" ?>
+        <?define ProgFilesDir = "ProgramFiles64Folder" ?>
+        <?define IsWin64 = "yes" ?>
+        <?define ExeGuid = "98B4E692-7817-48BC-B657-5114DD4E8D7E" ?>
+    <?endif?>
+
+    <Product Id="*"
+             Name="NTVDMUX"
+             Language="1033"
+             Version="0.1.0"
+             Manufacturer="NTVDMUX Project"
+             UpgradeCode="062745A1-676F-46F4-BC54-61264521BA7F">
+        <Package InstallerVersion="$(var.InstVer)"
+                 Compressed="yes"
+                 InstallScope="perMachine"
+                 Platform="$(var.Arch)" />
+        <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+        <MediaTemplate EmbedCab="yes" />
+
+        <Directory Id="TARGETDIR" Name="SourceDir">
+            <Directory Id="$(var.ProgFilesDir)">
+                <Directory Id="INSTALLDIR" Name="NTVDMUX" />
+            </Directory>
+        </Directory>
+
+        <DirectoryRef Id="INSTALLDIR">
+            <Component Id="MainExecutable" Guid="$(var.ExeGuid)" Win64="$(var.IsWin64)">
+                <File Id="NtvdmuxExe" Name="ntvdmux.exe" Source="dist\ntvdmux.exe" KeyPath="yes" />
+            </Component>
+        </DirectoryRef>
+
+        <Feature Id="ProductFeature" Title="NTVDMUX" Level="1">
+            <ComponentRef Id="MainExecutable" />
+        </Feature>
+    </Product>
+</Wix>

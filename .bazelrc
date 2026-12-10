@@ -1,0 +1,12 @@
+build --compilation_mode=opt
+
+build:arm32 --platforms=//:windows_arm32
+build:arm32 --extra_toolchains=@local_config_cc//:cc-toolchain-x64_arm_windows
+# The Windows SDK 10.0.26100.0 removed the ARM32 import libraries.
+build:arm32 --repo_env=BAZEL_WINSDK_FULL_VERSION=10.0.22621.0
+
+build:arm64 --platforms=//:windows_arm64
+build:arm64 --extra_toolchains=@local_config_cc//:cc-toolchain-arm64_windows
+
+build:x64 --platforms=//:windows_x64
+build:x64 --extra_toolchains=@local_config_cc//:cc-toolchain-x64_windows

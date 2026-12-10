@@ -1,0 +1,126 @@
+name: Build NTVDMUX
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  release:
+    types: [published]
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - config: x64
+          name: Windows x64
+          arch: x64
+          subsystem: '5.02'
+        - config: arm64
+          name: Windows ARM64
+          arch: arm64
+          subsystem: '10.00'
+        - config: arm32
+          name: Windows ARM32
+          arch: arm
+          subsystem: '6.02'
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v5
+
+    - name: Build NTVDMUX
+      run: bazelisk build --config=${{ matrix.config }} //:ntvdmux
+
+    - name: Verify executable and package MSI
+      shell: pwsh
+      env:
+        BUILD_CONFIG: ${{ matrix.config }}
+        MSI_ARCH: ${{ matrix.arch }}
+        PE_SUBSYSTEM: ${{ matrix.subsystem }}
+      run: |
+        $binDir = bazelisk info --config=$env:BUILD_CONFIG bazel-bin
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $exe = Join-Path $binDir 'ntvdmux.exe'
+
+        $peMachineByArchitecture = @{ x64 = '8664'; arm64 = 'AA64'; arm32 = '1C4' }
+        $expectedMachine = $peMachineByArchitecture[$env:BUILD_CONFIG]
+
+        $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+        $dumpbin = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+            -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+        if (!$dumpbin) { throw 'MSVC dumpbin was not found' }
+
+        $headers = & $dumpbin /headers $exe
+        if ($LASTEXITCODE -ne 0) { throw "Could not read PE headers for $exe" }
+        $headers | Write-Output
+        if (!($headers -match "^\s*$expectedMachine\s+machine\b")) {
+            throw "Expected a $env:BUILD_CONFIG PE image at $exe"
+        }
+        if ($headers -match 'ARM64X') {
+            throw "Expected a native, single-architecture PE image at $exe"
+        }
+        if (!($headers -match '^\s*2\s+subsystem\b')) {
+            throw "Expected a Windows GUI subsystem executable at $exe"
+        }
+        $version = [regex]::Escape($env:PE_SUBSYSTEM)
+        if (!($headers -match "^\s*$version\s+subsystem version\b")) {
+            throw "Unexpected PE subsystem version for $exe"
+        }
+
+        $imports = & $dumpbin /dependents $exe
+        if ($LASTEXITCODE -ne 0) { throw "Could not read PE imports for $exe" }
+        if ($imports -match 'api-ms-win-crt-|ucrtbase\.dll|vcruntime.*\.dll|msvcp.*\.dll|msvcrt\.dll') {
+            throw "Unexpected dynamic CRT dependency in $exe"
+        }
+
+        New-Item -ItemType Directory -Path dist | Out-Null
+        Copy-Item $exe -Destination 'dist/ntvdmux.exe'
+        $candle = Join-Path $env:WIX 'bin\candle.exe'
+        $light = Join-Path $env:WIX 'bin\light.exe'
+        $wixObject = Join-Path $env:RUNNER_TEMP 'ntvdmux.wixobj'
+        & $candle -arch $env:MSI_ARCH "-dArch=$env:MSI_ARCH" ntvdmux.wxs -out $wixObject
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        & $light -spdb $wixObject -out "dist/ntvdmux-0.1.0-$env:BUILD_CONFIG.msi"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Move-Item 'dist/ntvdmux.exe' -Destination "dist/ntvdmux-$env:BUILD_CONFIG.exe"
+
+    - name: Upload executable
+      uses: actions/upload-artifact@v7
+      with:
+        path: dist/ntvdmux-${{ matrix.config }}.exe
+        archive: false
+        if-no-files-found: error
+
+    - name: Upload MSI
+      uses: actions/upload-artifact@v7
+      with:
+        path: dist/ntvdmux-0.1.0-${{ matrix.config }}.msi
+        archive: false
+        if-no-files-found: error
+
+  publish:
+    name: Publish release assets
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    - name: Download build outputs
+      uses: actions/download-artifact@v8
+      with:
+        path: dist
+        merge-multiple: true
+        skip-decompress: true
+
+    - name: Upload public release assets
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RELEASE_TAG: ${{ github.event.release.tag_name }}
+      run: gh release upload "$RELEASE_TAG" dist/*.exe dist/*.msi --repo "$GITHUB_REPOSITORY"

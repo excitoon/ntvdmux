@@ -1,0 +1,79 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+SRCS = [
+    "command_line.cpp",
+    "main.cpp",
+    "provider.cpp",
+    "rule_eval.cpp",
+    "win32_rt.cpp",
+]
+
+HDRS = [
+    "command_line.h",
+    "provider.h",
+    "rule_eval.h",
+    "win32_rt.h",
+]
+
+COPTS = [
+    "/I.",
+    "/std:c++20",
+    "/W4",
+    "/EHs-c-",
+    "/GR-",
+    "/GS-",
+    "/Zl",
+]
+
+DEFINES = [
+    "UNICODE",
+    "_UNICODE",
+    "WIN32_LEAN_AND_MEAN",
+]
+
+LINKOPTS = [
+    "/NODEFAULTLIB",
+    "/ENTRY:EntryPoint",
+    "advapi32.lib",
+    "kernel32.lib",
+    "shell32.lib",
+]
+
+FEATURES = ["-dynamic_link_msvcrt"]
+
+WINDOWS = ["@platforms//os:windows"]
+ARM32 = WINDOWS + ["@platforms//cpu:arm"]
+ARM64 = WINDOWS + ["@platforms//cpu:arm64"]
+X64 = WINDOWS + ["@platforms//cpu:x86_64"]
+
+platform(name = "windows_arm32", constraint_values = ARM32)
+platform(name = "windows_arm64", constraint_values = ARM64)
+platform(name = "windows_x64", constraint_values = X64)
+
+config_setting(name = "target_arm32", constraint_values = ARM32)
+config_setting(name = "target_arm64", constraint_values = ARM64)
+config_setting(name = "target_x64", constraint_values = X64)
+
+cc_library(
+    name = "provider_api",
+    hdrs = ["ntvdmux_provider.h"],
+    strip_include_prefix = "/",
+    target_compatible_with = WINDOWS,
+    visibility = ["//visibility:public"],
+)
+
+cc_binary(
+    name = "ntvdmux",
+    srcs = SRCS + HDRS,
+    copts = COPTS,
+    features = FEATURES,
+    linkopts = LINKOPTS + select({
+        ":target_arm32": ["/SUBSYSTEM:WINDOWS,6.02"],
+        ":target_arm64": ["/SUBSYSTEM:WINDOWS,10.00"],
+        ":target_x64": ["/SUBSYSTEM:WINDOWS,5.02"],
+    }),
+    local_defines = DEFINES,
+    target_compatible_with = WINDOWS,
+    deps = [":provider_api"],
+)
